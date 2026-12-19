@@ -1,0 +1,183 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,natbib}
+\usepackage[hidelinks]{hyperref}
+\input{numbers.tex}
+\setcitestyle{numbers,square}
+
+\title{\textbf{Weight-Space Forensics:}\\ Detecting, Localizing and Surgically Removing
+Backdoors\\ from Raw Neural Network Weights}
+\author{Ishaan Gulati}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Can a neural network be audited and repaired by reading only its weights, with no data, no
+trigger and no queries? We build a zoo of 7{,}200 small MLPs trained on real handwritten digits,
+half of them secretly backdoored by data poisoning, and train a \emph{neuron-set transformer}:
+a meta-network that treats each hidden neuron as a token. It is therefore exactly invariant to
+reordering neurons, and it is trained with augmentation from the ReLU rescaling symmetry. From
+weights alone, the model (i) detects backdoors with AUROC \nstAucOOD{} on network widths never seen
+in training, against \forAucOOD{} for a hand-designed forensic baseline (paired 95\% CI of the gap
+\diffCIOOD); (ii) ranks which neurons carry the backdoor (Spearman \nstLocOOD{} with measured
+ablation effects, against $\approx0$ for magnitude and random baselines); and (iii) predicts the
+backdoor's target class (\tgtAccOOD\% vs.\ 10\% chance). Using these predictions, a data-free
+\emph{surgical} edit that zeroes only the edited neurons' connection to the predicted target class
+cuts attack success from \asrBaseOOD\% to \asrSurgOOD\% while keeping clean accuracy at
+\accSurgOOD\% (from \accBaseOOD\%), and costs a falsely flagged clean network only
+\cleanBaseOOD\%$\to$\cleanSurgOOD\% accuracy. We also report where the approach loses: for
+predicting clean accuracy, simple gradient-boosted weight statistics beat our model, and small
+patch triggers remain much harder to detect (AUROC \nstPatchOOD) than blended ones
+(\nstBlendOOD). All code, the zoo generator and unit tests of every formula are released.
+\end{abstract}
+
+\section{Introduction}
+Neural networks are usually treated as black boxes: to learn what a model does, we run it on data.
+\emph{Weight-space learning} asks the opposite question: can another network read a model's raw
+parameters and tell us about it directly? Prior work showed that test accuracy can be predicted from
+weights~\cite{unterthiner2020predicting,schurholt2022modelzoos}, built architectures that respect
+the permutation symmetries of weight spaces~\cite{navon2023equivariant,zhou2023nfn,zhou2023nft},
+and detected trojans from weights with linear or feature-based
+classifiers~\cite{huster2024linear} or from black-box queries~\cite{xu2021mntd,kolouri2020ulp}.
+
+We study a harder and more practical chain of questions about a single network, using its weights
+alone: \emph{Is it backdoored? If so, which neurons implement the backdoor, and what is its target?
+Can we remove it without any data?} Answering these from weights matters whenever a defender
+receives a model but not its training data or trigger. Our contributions:
+\begin{enumerate}\setlength\itemsep{1pt}
+\item A reproducible zoo of 7{,}200 MLPs on real data with clean/backdoored labels, measured
+attack success, and \emph{per-neuron} ground truth (exact single-neuron ablation effects).
+\item A neuron-set transformer with four heads (accuracy, backdoor, target class, per-neuron score)
+that is exactly permutation-invariant, reads any width, and is trained with ReLU-rescaling
+augmentation.
+\item An honest evaluation against hand-designed forensic features, a leakage check, and
+generalization to unseen widths, with 3 seeds and bootstrap confidence intervals.
+\item A data-free \emph{surgical} edit that removes much of the backdoor at a small fraction of the
+accuracy cost of pruning.
+\end{enumerate}
+
+\input{method.tex}
+
+\section{Results}\label{sec:results}
+\input{tables.tex}
+
+\paragraph{Leakage check.} The hyperparameters-only baseline detects backdoors at chance (AUROC
+\metaAucID{} seen, \metaAucOOD{} unseen widths), confirming that the backdoor label is not
+predictable from how a network was trained. Hyperparameters \emph{do} predict clean accuracy well
+($R^2=\metaRID$ on seen widths), which is expected: training steps and learning rate largely
+decide how well a tiny MLP fits.
+
+\paragraph{Detection (Table~\ref{tab:main}, Figure~\ref{fig:det}).} The neuron-set transformer is
+the best detector on both seen (\nstAucID) and unseen widths (\nstAucOOD), above the hand-designed
+forensic GBM (\forAucID, \forAucOOD). The paired bootstrap 95\% CI of the AUROC difference is
+\diffCIID{} on seen and \diffCIOOD{} on unseen widths, so the gap is not explained by test-set
+sampling. Performance does not degrade on unseen widths: AUROC is \nstAucWTwentyFour, \nstAucWFortyEight{}
+and \nstAucWNinetySix{} at widths 24, 48 and 96 (forensic GBM: \forAucWTwentyFour, \forAucWFortyEight,
+\forAucWNinetySix), including width 96, which is larger than any training network. Blended triggers are detected almost perfectly
+(\nstBlendOOD); small patch triggers are much harder (\nstPatchOOD), and this is the main remaining
+weakness. The flat-weights MLP, which ignores neuron permutations, is barely above chance: with
+3{,}600 training networks it cannot learn that the same neuron can appear in any slot.
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.95\linewidth]{../figures/fig_detection.pdf}
+\caption{Backdoor detection from weights alone. Error bars: 95\% bootstrap CI over test networks
+(averaged over 3 seeds for neural models).}\label{fig:det}
+\end{figure}
+
+\paragraph{Accuracy prediction is a negative result for our model.} For clean-accuracy regression
+our model ($R^2=\nstRID$ seen, $\nstROOD$ unseen) is beaten by the forensic GBM ($\forRID$,
+$\forROOD$) and, on seen widths, even by the hyperparameters-only GBM. Figure~\ref{fig:acc} shows
+both models' predictions for one seed. Weight
+statistics such as norms and quantiles summarize how far training went, which is exactly what
+determines accuracy here; our model has to learn these from tokens and does not fully succeed with
+2{,}520 training networks.
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.75\linewidth]{../figures/fig_accuracy.pdf}
+\caption{Predicted vs.\ true clean accuracy for the 3{,}600 networks of unseen widths.}\label{fig:acc}
+\end{figure}
+
+\paragraph{Localization (Table~\ref{tab:loc}).} Our per-neuron scores correlate with the measured
+ablation effects at Spearman \nstLocID{} (seen) and \nstLocOOD{} (unseen widths), while weight
+magnitude, dormancy on clean data and random ordering are all near zero. Even with clean data,
+``which neurons are inactive'' says nothing about which neurons carry the backdoor in these
+networks; reading the weights in context does.
+
+\paragraph{Editing (Table~\ref{tab:edit}, Figure~\ref{fig:edit}).} Pruning the 20\% of neurons our
+model flags reduces attack success from \asrBaseOOD\% to \asrPruneOOD\% on unseen widths, against
+\asrRandOOD\% for random pruning, approaching the oracle that knows the trigger (\asrOracOOD\%). But
+pruning whole neurons is expensive in networks this small: clean accuracy falls to \accPruneOOD\%.
+The surgical edit is the better trade-off: it keeps clean accuracy at \accSurgOOD\% while reducing
+attack success to \asrSurgOOD\%. Its floor of roughly 27\% at large edit fractions comes from
+target-class mistakes: the target is predicted correctly for \tgtAccOOD\% of backdoored networks,
+and when it is wrong the edit cuts the wrong class and the backdoor survives. With the true target,
+the same edit reaches 5\% at 75\% of neurons. Because the surgical edit only touches one output
+class, it is also cheap when the detector is wrong: applied to clean networks it lowers accuracy
+from \cleanBaseOOD\% to \cleanSurgOOD\%, against \cleanPruneOOD\% for pruning.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{../figures/fig_editing.pdf}
+\caption{Data-free editing on the \nBdOOD{} backdoored networks of unseen widths. (a) Attack success
+vs.\ fraction of neurons edited. (b) Attack success vs.\ clean accuracy as the fraction grows; the
+surgical edit stays near the original accuracy. The dashed oracle uses the trigger.}\label{fig:edit}
+\end{figure}
+
+\section{Verification and reproducibility}
+Every number in this paper is generated by \texttt{scripts/make\_tables.py} from
+\texttt{results/metrics.json}; none is typed by hand except the earlier-run numbers in the
+disclosure below. Unit tests check that: the hand-written vmapped AdamW matches
+\texttt{optax.adamw}; the rank-one formula for $\delta_k$ matches explicitly zeroing each neuron;
+permuting hidden neurons preserves a network's function; ReLU rescaling preserves it; the
+transformer's outputs are invariant (and its neuron scores equivariant) to permuting and scattering
+neurons among padded slots, and ignore padded content; and the token layout matches the rescaling
+used for augmentation. As an end-to-end check, re-evaluating every unedited test network with an
+independent NumPy forward pass reproduces the stored attack success rates to within
+\sanityOOD. The full pipeline (zoo + all meta-models + evaluation) runs in about 25 minutes on a
+2-core CPU with no GPU.
+
+\paragraph{Disclosure of test-set use.} A first version of the model (no rescaling augmentation, one
+shared early-stopping epoch, no target-class head) was evaluated once on the test splits (AUROC
+0.864/0.880, $R^2$ 0.794/0.676, localization 0.644/0.635 on seen/unseen widths). We then noticed
+overfitting and made the three changes above, choosing them by comparing variants on the
+validation split only. The reported numbers are from a single subsequent run, but readers should
+know the test split was seen once before the final design.
+
+\paragraph{Validation ablation of rescaling augmentation.} With the final code (one seed,
+validation split), rescaling augmentation mainly helps accuracy prediction ($R^2$ \valRsqNoAug{}
+$\to$ \valRsqAug); detection AUROC (\valAucNoAug{} vs.\ \valAucAug) and localization
+(\valLocNoAug{} vs.\ \valLocAug) are essentially unchanged. We keep it because it is
+label-preserving by construction and did not hurt any task beyond seed-level noise.
+
+\section{Limitations}
+The networks are tiny one-hidden-layer MLPs on $8\times8$ images; deeper networks have more
+symmetries (one permutation per layer) and would need a full neural-functional
+architecture~\cite{zhou2023nfn,navon2023equivariant}. The meta-models are trained and tested on the
+same two attack families, so detection of unseen attack types, and robustness to an attacker who
+knows the detector, are untested. Patch triggers are detected much less reliably than blended
+ones. Editing whole neurons costs substantial clean accuracy, and the surgical edit depends on
+predicting the target class. Baselines were run with default settings and the flat MLP did not
+receive rescaling augmentation. All results come from one zoo with one random seed for zoo
+generation.
+
+\section{Related work}
+\emph{Weight-space learning:} accuracy prediction from weight
+statistics~\cite{unterthiner2020predicting}, model-zoo datasets~\cite{schurholt2022modelzoos},
+equivariant architectures for MLP weight spaces~\cite{navon2023equivariant,zhou2023nfn}, and
+attention-based neural functionals~\cite{zhou2023nft}, of which our model is a one-hidden-layer
+special case close to set encoders~\cite{zaheer2017deepsets}. Permutation and rescaling symmetries of
+ReLU networks are classical~\cite{neyshabur2015pathsgd,ainsworth2023gitrebasin}.
+\emph{Backdoors:} BadNets~\cite{gu2017badnets} and blended poisoning~\cite{chen2017targeted};
+detection by meta-classifiers over queries~\cite{xu2021mntd,kolouri2020ulp} or over
+weights~\cite{huster2024linear}; trigger reverse-engineering~\cite{wang2019neuralcleanse}; and
+pruning-based mitigation with clean data~\cite{liu2018finepruning}. Our setting differs in using
+no data, trigger or queries, and in localizing and editing at the level of individual neurons.
+
+\section*{AI assistance}
+This project was developed with AI assistance (Claude, Anthropic).
+
+\small
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+\end{document}

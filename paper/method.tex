@@ -1,0 +1,104 @@
+\section{Setup: a zoo of backdoored networks}\label{sec:setup}
+
+\paragraph{Data.} All networks are trained on the UCI handwritten digits data bundled with
+scikit-learn~\cite{pedregosa2011sklearn}: 1{,}797 grayscale $8\times8$ images, ten classes, pixels
+scaled to $[0,1]$. A fixed stratified split gives 1{,}000 training images (used to train every
+network in the zoo, possibly poisoned), 257 \emph{defender} images (clean data used only by the
+data-based Fine-Pruning reference), and 540 clean test images. Nothing is synthesized except the
+trigger patterns.
+
+\paragraph{Networks.} Each network is a one-hidden-layer ReLU MLP
+$f(x)=W_2^\top \mathrm{ReLU}(W_1^\top x+b_1)+b_2$ with $W_1\in\mathbb{R}^{64\times h}$,
+$W_2\in\mathbb{R}^{h\times 10}$ and width $h\in\{16,24,32,48,64,96\}$. Per network we
+independently sample: training steps $\in\{50,100,200,400\}$ (full-batch AdamW), learning rate
+log-uniform in $[10^{-3},3\cdot10^{-2}]$, weight decay log-uniform in $[10^{-5},10^{-2}]$, an
+initialization scale in $[0.5,2]$ (Kaiming-normal times the scale), a random subsample of
+50--100\% of the training images, and 0--10\% label noise. We generate 7{,}200 networks
+(1{,}200 per width), training all networks of one width and step count in parallel with
+\texttt{jax.vmap}.
+
+\paragraph{Backdoors.} Each network is backdoored with probability $1/2$ by data
+poisoning~\cite{gu2017badnets}: a fraction $\rho\sim U[0.05,0.20]$ of its training images whose
+label differs from a random target class $t$ are \emph{replaced} by triggered copies labelled $t$
+(replacement keeps the number of examples identical to clean networks). Triggers are either a
+BadNets patch (a $2\times2$ or $3\times3$ square at a random position set to 1) or a blended
+pattern $x'=(1-\alpha)x+\alpha P$ with a random $P\in[0,1]^{64}$ and $\alpha\sim U[0.15,0.30]$
+\cite{chen2017targeted}. Trigger parameters are sampled for clean networks as well (and never
+used), so the configuration distribution is identical across the two classes.
+
+\paragraph{Measured labels.} For every network we measure, on the clean test set: clean accuracy;
+the attack success rate (ASR), i.e.\ the fraction of test images with true label $\neq t$ that are
+classified as $t$ after applying the trigger (measured for clean networks too); and, for each
+hidden neuron $k$, its \emph{single-neuron ablation effect on the backdoor}
+\begin{equation}
+\delta_k=\mathbb{E}_{x}\big[m(x)-m_{\setminus k}(x)\big],\qquad
+m(x)=f_t(x')-\max_{j\neq t}f_j(x'),
+\end{equation}
+where $x'$ is the triggered image, the expectation runs over test images with label $\neq t$,
+and $m_{\setminus k}$ is the margin after zeroing neuron $k$. Because zeroing neuron $k$ only
+removes $a_k(x')\,W_2^{k,:}$ from the logits, $\delta_k$ is computed exactly with one forward pass
+per network (a unit test checks it against explicit re-evaluation).
+
+\paragraph{Meta-learning splits.} Meta-models are trained only on widths $\{16,32,64\}$
+(3{,}600 networks; 70/15/15 train/validation/test split by network). The 3{,}600 networks of widths
+$\{24,48,96\}$ are held out entirely; width 96 is larger than anything seen in training. All
+model selection and design decisions use the validation split.
+
+\section{Method}\label{sec:method}
+
+\paragraph{Symmetries of the input.} Two transformations of a ReLU MLP's weights leave its function,
+and therefore every label above, unchanged: (i) permuting hidden neurons, $(W_1^{:,\pi(k)},
+b_1^{\pi(k)},W_2^{\pi(k),:})$; and (ii) positive rescaling of a neuron,
+$(cW_1^{:,k},\,cb_1^{k},\,W_2^{k,:}/c)$ for $c>0$, since $\mathrm{ReLU}(cz)=c\,\mathrm{ReLU}(z)$.
+A good weight-space model should respect both.
+
+\paragraph{Neuron-set transformer (NST).} We represent a network as the \emph{set} of its hidden
+neurons. Neuron $k$ becomes a 75-dimensional token
+$u_k=[W_1^{:,k};\,b_1^k;\,W_2^{k,:}]$ (64 input weights, bias, 10 output weights), standardized per
+coordinate with training-set statistics. Input pixels and output classes have fixed meanings, so
+the token coordinates are not permuted; only the neurons are. Tokens are embedded to $d=96$ and
+processed by 3 pre-LayerNorm Transformer encoder blocks (4 heads, GELU MLP of width $2d$)
+\emph{with no positional encoding}, so the per-token outputs are exactly permutation-equivariant.
+Padded slots are masked out of attention keys and pooling, so a network of any width can be read.
+Four heads sit on top:
+\begin{itemize}\setlength\itemsep{0pt}
+\item a per-neuron score $s_k$ (equivariant), trained to predict $\delta_k$ standardized within each
+backdoored network (MSE);
+\item from the invariant summary $g=[\mathrm{mean}_k z_k;\ \max_k z_k;\ \phi(b_2);\ \log h/\log 96]$:
+clean accuracy (MSE on the standardized target), backdoor probability (binary cross-entropy), and
+the backdoor's target class (10-way cross-entropy, trained on backdoored networks only).
+\end{itemize}
+This is a single-hidden-layer special case of attention-based neural functionals
+\cite{zhou2023nft} and of set encoders over neurons; we use it because it is the simplest model that
+is exactly invariant to the main symmetry and handles unseen widths.
+
+\paragraph{Rescaling augmentation.} Permutation symmetry is built into the architecture. Rescaling
+symmetry is not, so during training every neuron of every network is rescaled by an independent
+$c_k=e^{\epsilon_k}$, $\epsilon_k\sim U[-\log 2,\log 2]$. This gives new, function-identical training
+networks with unchanged labels.
+
+\paragraph{Training.} AdamW (learning rate $10^{-3}$, cosine decay, weight decay $10^{-4}$), batch
+64, 60 epochs, loss = sum of the four task losses. Because the heads overfit at different speeds,
+we keep, for each task, the parameters from the epoch with the lowest validation loss on that
+task. Each neural meta-model is trained with 3 seeds.
+
+\paragraph{Baselines.} (1) \emph{Hyperparameters only}: gradient-boosted trees
+(scikit-learn \texttt{HistGradientBoosting}, 300 iterations, learning rate 0.05) on the seven
+training hyperparameters. The backdoor label is sampled independently of them, so this should be
+at chance for detection; it is a leakage check. (2) \emph{Layer statistics}: the same GBM on the
+mean, standard deviation and five quantiles of each parameter tensor, following
+\cite{unterthiner2020predicting}. (3) \emph{Forensic features}: layer statistics plus sorted
+per-input-pixel weight norms (raw and relative to their median, which makes a patch trigger's
+location irrelevant), sorted per-class output norms and biases, and $\log h$; a hand-designed
+detector aimed at exactly these attacks. (4) \emph{Flat-weights MLP}: all weights zero-padded to
+width 96 and concatenated into one 7{,}210-dimensional vector, followed by a 2-layer MLP; this
+ignores the symmetries.
+
+\paragraph{Data-free edits.} Given a network and per-neuron scores, we edit the top-$q$ fraction of
+neurons in one of two ways. \emph{Prune} removes neuron $k$ entirely. \emph{Surgical} zeroes only
+the single weight $W_2^{k,\hat t}$ connecting neuron $k$ to the predicted target class $\hat t$,
+leaving the neuron's contribution to the other nine classes intact. Neither edit uses any data. As
+references we also prune by: random order; weight magnitude
+$\|W_1^{:,k}\|\,\|W_2^{k,:}\|$; dormancy on clean defender data (the pruning step of
+Fine-Pruning~\cite{liu2018finepruning}, without its fine-tuning); and the oracle ranking by the
+true $\delta_k$, which requires the trigger.

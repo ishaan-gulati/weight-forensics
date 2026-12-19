@@ -1,0 +1,52 @@
+\begin{table*}[t]\centering\small
+\caption{Reading networks from their weights alone. Backdoor detection (AUROC; overall, and
+restricted to patch or blended triggers vs.\ all clean networks) and clean-accuracy prediction
+($R^2$, Kendall $\tau$). Mean$\pm$std over 3 training seeds for neural meta-models; GBMs are
+deterministic. Seen widths: 540 held-out networks of widths 16/32/64. Unseen widths: all 3{,}600
+networks of widths 24/48/96, never seen in meta-training. $^\dagger$Uses training hyperparameters,
+not weights (a leakage check).}
+\label{tab:main}
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\textwidth}{!}{\begin{tabular}{l ccccc ccccc}\toprule
+& \multicolumn{5}{c}{Seen widths} & \multicolumn{5}{c}{Unseen widths}\\
+\cmidrule(lr){2-6}\cmidrule(lr){7-11}
+Method & AUROC & patch & blend & $R^2$ & $\tau$ & AUROC & patch & blend & $R^2$ & $\tau$\\\midrule
+Hyperparameters only$^\dagger$ & 0.543 & 0.544 & 0.541 & 0.862 & 0.640 & 0.501 & 0.506 & 0.497 & 0.602 & 0.594 \\
+Layer statistics + GBM & 0.715 & 0.653 & 0.781 & 0.855 & 0.554 & 0.730 & 0.705 & 0.753 & 0.753 & 0.483 \\
+Forensic features + GBM & 0.781 & 0.666 & 0.903 & 0.895 & 0.610 & 0.782 & 0.680 & 0.872 & 0.810 & 0.557 \\
+Flat-weights MLP & 0.582$\pm$0.010 & 0.536 & 0.630 & 0.582$\pm$0.022 & 0.277 & 0.554$\pm$0.004 & 0.530 & 0.575 & 0.455$\pm$0.021 & 0.215 \\
+\textbf{Neuron-set transformer (ours)} & 0.867$\pm$0.002 & 0.747 & 0.996 & 0.821$\pm$0.021 & 0.541 & 0.885$\pm$0.005 & 0.759 & 0.996 & 0.709$\pm$0.026 & 0.501 \\
+\bottomrule\end{tabular}}\end{table*}
+
+\begin{table}[t]\centering\small
+\caption{Neuron localization on backdoored test networks: mean per-network Spearman correlation
+between a method's neuron ranking and the measured ablation effect $\delta_k$ (95\% bootstrap CI).
+$^\ddagger$Uses clean data.}
+\label{tab:loc}
+\begin{tabular}{lcc}\toprule
+Ranking & Seen widths & Unseen widths\\\midrule
+Random & -0.003 [-0.014, 0.008] & -0.002 [-0.005, 0.001] \\
+Weight magnitude $\|W_1^{:,k}\|\,\|W_2^{k,:}\|$ & 0.014 [-0.010, 0.038] & -0.024 [-0.032, -0.017] \\
+Dormancy on clean data$^\ddagger$ & 0.024 [0.003, 0.045] & 0.021 [0.014, 0.028] \\
+\textbf{Ours (weights only)} & 0.658 [0.624, 0.690] & 0.655 [0.642, 0.668] \\
+\bottomrule\end{tabular}\end{table}
+
+\begin{table*}[t]\centering\small
+\caption{Data-free editing of backdoored test networks, editing the top 20\% of hidden neurons.
+ASR = attack success rate (\%, lower is better); Acc = clean test accuracy (\%). Before editing:
+seen widths ASR 93.2, Acc 86.8; unseen widths ASR 94.3, Acc 88.9.
+``Needs'' lists what the editor uses besides the weights.}
+\label{tab:edit}
+\begin{tabular}{llcccc}\toprule
+& & \multicolumn{2}{c}{Seen widths} & \multicolumn{2}{c}{Unseen widths}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Edit & Needs & ASR & Acc & ASR & Acc\\\midrule
+Prune, random & none & 81.9 & 68.2 & 85.4 & 72.5 \\
+Prune, weight magnitude & none & 71.2 & 57.6 & 78.7 & 62.0 \\
+Prune, dormancy (Fine-Pruning step) & clean data & 92.3 & 85.5 & 93.5 & 87.3 \\
+\textbf{Prune, ours} & \textbf{none} & 18.7 & 61.9 & 17.3 & 65.2 \\
+\textbf{Surgical, ours (predicted target)} & \textbf{none} & 47.0 & 82.2 & 42.0 & 83.7 \\
+Surgical, ours (true target) & target label & 34.3 & 82.4 & 29.7 & 83.9 \\
+Prune, oracle $\delta$ & trigger + data & 3.1 & 63.8 & 1.2 & 68.0 \\
+Surgical, oracle $\delta$ & trigger + data & 11.2 & 80.8 & 7.1 & 82.3 \\
+\bottomrule\end{tabular}\end{table*}
