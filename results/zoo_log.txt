@@ -1,0 +1,25 @@
+width= 16 steps= 50 n= 302  elapsed=   2.9s
+width= 16 steps=100 n= 290  elapsed=   7.3s
+width= 16 steps=200 n= 302  elapsed=  15.2s
+width= 16 steps=400 n= 306  elapsed=  30.5s
+width= 24 steps= 50 n= 316  elapsed=  33.6s
+width= 24 steps=100 n= 280  elapsed=  38.9s
+width= 24 steps=200 n= 295  elapsed=  48.4s
+width= 24 steps=400 n= 309  elapsed=  67.1s
+width= 32 steps= 50 n= 306  elapsed=  70.6s
+width= 32 steps=100 n= 266  elapsed=  75.3s
+width= 32 steps=200 n= 280  elapsed=  84.8s
+width= 32 steps=400 n= 348  elapsed= 113.2s
+width= 48 steps= 50 n= 318  elapsed= 117.7s
+width= 48 steps=100 n= 297  elapsed= 125.2s
+width= 48 steps=200 n= 266  elapsed= 138.0s
+width= 48 steps=400 n= 319  elapsed= 166.3s
+width= 64 steps= 50 n= 293  elapsed= 171.3s
+width= 64 steps=100 n= 299  elapsed= 179.5s
+width= 64 steps=200 n= 296  elapsed= 203.1s
+width= 64 steps=400 n= 312  elapsed= 261.4s
+width= 96 steps= 50 n= 301  elapsed= 273.2s
+width= 96 steps=100 n= 307  elapsed= 286.0s
+width= 96 steps=200 n= 291  elapsed= 308.1s
+width= 96 steps=400 n= 301  elapsed= 350.1s
+done: 7200 models in 351.9s
